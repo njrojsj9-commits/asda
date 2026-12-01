@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Respect Master – نظام الرتب والرقابة والباندات ولوقات الملاك</title>
+  <title>Respect Master</title>
   <style>
     :root {
-      --bg: #0b1020;
-      --panel: #131b31;
-      --panel-2: #192440;
-      --border: #28375e;
-      --text: #f1f5f9;
+      --bg: #090e1a;
+      --panel: #11192e;
+      --panel-2: #182340;
+      --border: #26365c;
+      --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
       --danger: #ef4444;
@@ -22,11 +22,11 @@
       font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.65;
     }
     .shell { display: flex; min-height: 100vh; }
     .sidebar {
-      width: 280px;
+      width: 275px;
       background: var(--panel);
       border-left: 1px solid var(--border);
       padding: 18px 14px;
@@ -36,7 +36,7 @@
       z-index: 40;
       transition: transform 0.25s ease;
     }
-    .main { flex: 1; margin-right: 280px; padding: 20px; }
+    .main { flex: 1; margin-right: 275px; padding: 20px; }
     .topbar {
       display: flex; justify-content: space-between; align-items: center; gap: 10px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
@@ -54,12 +54,11 @@
     .nav-btn:hover, .nav-btn.active { background: var(--panel-2); border-color: var(--border); color: var(--accent); }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     input, select, textarea {
       width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 9px 11px; margin-top: 6px; margin-bottom: 10px; font-family: inherit;
     }
-    .btn { background: var(--accent); color: #051122; border: none; border-radius: 8px; padding: 9px 14px; font-weight: 700; cursor: pointer; }
+    .btn { background: var(--accent); color: #041020; border: none; border-radius: 8px; padding: 9px 14px; font-weight: 700; cursor: pointer; }
     .btn-danger { background: var(--danger); color: #fff; }
     .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
@@ -76,7 +75,7 @@
       .sidebar { transform: translateX(100%); }
       .sidebar.open { transform: translateX(0); }
       .main { margin-right: 0; }
-      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -87,7 +86,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:12px;">
         <div>
           <strong style="color:var(--accent);font-size:1.15rem;">Respect Master</strong>
-          <div style="color:var(--muted);font-size:0.78rem;">نظام الصلاحيات والرقابة</div>
+          <div style="color:var(--muted);font-size:0.78rem;">منصة التنظيم والإدارة</div>
         </div>
         <button class="btn btn-ghost" onclick="toggleSidebar(false)">✕</button>
       </div>
@@ -99,49 +98,29 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <button class="hamburger" onclick="toggleSidebar(true)">☰</button>
           <div>
-            <strong id="headerTitle">Respect Master</strong>
-            <div id="headerUser" style="font-size:0.82rem;color:var(--muted);">غير مسجل دخول</div>
+            <strong id="pageTitle">Respect Master</strong>
+            <div id="userLine" style="font-size:0.82rem;color:var(--muted);">يرجى تسجيل الدخول عبر Discord</div>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <span id="statusBadge" class="badge badge-off">غير نشط</span>
-          <button id="logoutBtn" class="btn btn-danger hidden" onclick="handleLogout()">تسجيل الخروج</button>
+          <span id="presenceBadge" class="badge badge-off">غير نشط</span>
+          <button id="discordLoginBtn" class="btn" onclick="location.href='/api/auth/discord/login'">دخول Discord</button>
+          <button id="logoutBtn" class="btn btn-danger hidden" onclick="logout()">تسجيل الخروج</button>
         </div>
       </header>
 
-      <div id="noticeBox" class="card hidden"></div>
+      <div id="msgBox" class="card hidden"></div>
 
-      <!-- اختبار سريع بأي Role ID من المعرفات التي أرسلتها -->
-      <section class="card">
-        <h3>اختبار دخول العضو ورتبه الفعلية</h3>
-        <div class="grid-3">
-          <div>
-            <label>اسم المستخدم</label>
-            <input id="inUsername" placeholder="اسم المستخدم" />
-          </div>
-          <div>
-            <label>معرف Discord (Discord ID)</label>
-            <input id="inDiscordId" placeholder="Discord ID" />
-          </div>
-          <div>
-            <label>رتب العضو (Role IDs مفصولة بفاصلة)</label>
-            <input id="inRoleIds" placeholder="مثال: 1532855154489950269" />
-          </div>
-        </div>
-        <button class="btn" onclick="handleLogin()">تسجيل الدخول وتحديث الحالة</button>
-      </section>
-
-      <!-- لوقات الدخول والخروج للـ Owner و Co-Owner فقط -->
       <section id="sec-owner-logs" class="card hidden">
         <h3>سجل الدخول والخروج (Owner و Co-Owner فقط)</h3>
         <div class="grid-2">
           <div class="card" style="background:var(--panel-2);margin:0;">
             <strong>آخر من سجّل دخول</strong>
-            <div id="lastLoginView" style="margin-top:6px;color:var(--muted);">لا يوجد بعد.</div>
+            <div id="lastLoginCard" style="margin-top:6px;color:var(--muted);">—</div>
           </div>
           <div class="card" style="background:var(--panel-2);margin:0;">
             <strong>آخر من سجّل خروج</strong>
-            <div id="lastLogoutView" style="margin-top:6px;color:var(--muted);">لا يوجد بعد.</div>
+            <div id="lastLogoutCard" style="margin-top:6px;color:var(--muted);">—</div>
           </div>
         </div>
         <table>
@@ -151,35 +130,34 @@
               <th>Discord ID</th>
               <th>الحدث</th>
               <th>الحالة</th>
-              <th>الوقت</th>
+              <th>التاريخ والوقت</th>
             </tr>
           </thead>
-          <tbody id="authLogsBody"></tbody>
+          <tbody id="authLogsRows"></tbody>
         </table>
       </section>
 
-      <!-- قسم الباندات (متاح للرقابة والـ Ban Team و Ban Manager والملاك؛ وبمفرده لـ Ban Team / Ban Manager) -->
       <section id="sec-bans" class="card hidden">
-        <h3>قسم الباندات (إرفاق دليل أو فيديو إلزامي)</h3>
+        <h3>قسم الباندات (إرفاق فيديو أو دليل إلزامي)</h3>
         <div class="grid-2">
           <div>
             <label>اسم العضو</label>
-            <input id="banMemberName" placeholder="اسم العضو" />
+            <input id="banUser" placeholder="اسم العضو" />
           </div>
           <div>
             <label>معرف Discord للعضو</label>
-            <input id="banMemberId" placeholder="Discord ID" />
+            <input id="banDiscordId" placeholder="Discord ID" />
           </div>
           <div>
-            <label>رابط فيديو أو دليل إلزامي</label>
-            <input id="banEvidenceUrl" placeholder="https://..." />
+            <label>رابط الفيديو أو الدليل الإلزامي</label>
+            <input id="banEvidence" placeholder="https://..." />
           </div>
           <div>
             <label>السبب</label>
-            <input id="banReasonInput" placeholder="سبب الباند" />
+            <input id="banReason" placeholder="سبب الباند" />
           </div>
         </div>
-        <button class="btn btn-danger" onclick="addBanRecord()">اعتماد الباند</button>
+        <button class="btn btn-danger" onclick="createBan()">اعتماد الباند</button>
         <table>
           <thead>
             <tr>
@@ -190,113 +168,86 @@
               <th>المنفذ</th>
             </tr>
           </thead>
-          <tbody id="bansBody"></tbody>
+          <tbody id="bansRows"></tbody>
         </table>
       </section>
 
-      <!-- تقارير وحالات الرقابة (مثل هاك أو غيره) -->
       <section id="sec-supervision" class="card hidden">
-        <h3>تقارير وحالات الرقابة (مثل هاك أو مخالفات أخرى)</h3>
+        <h3>تقارير وحالات الرقابة</h3>
         <div class="grid-2">
           <div>
             <label>نوع الحالة / التقرير</label>
-            <select id="caseType">
-              <option value="هاك (Hack)">هاك (Hack)</option>
+            <select id="repType">
+              <option value="هاك">هاك</option>
               <option value="مخالفة رقابية">مخالفة رقابية</option>
               <option value="تقرير حالة">تقرير حالة</option>
             </select>
           </div>
           <div>
-            <label>معرف العضو / تفاصيل الحالة</label>
-            <input id="caseDetails" placeholder="اكتب تفاصيل الحالة أو المخالفة..." />
+            <label>تفاصيل الحالة</label>
+            <input id="repDetails" placeholder="اكتب تفاصيل الحالة..." />
           </div>
         </div>
-        <button class="btn" onclick="addSupervisionCase()">حفظ التقرير / الحالة</button>
+        <button class="btn" onclick="createSupervisionReport()">حفظ التقرير</button>
         <table>
           <thead>
             <tr>
               <th>النوع</th>
               <th>التفاصيل</th>
-              <th>صاحب التقرير</th>
+              <th>المنفذ</th>
               <th>Discord ID</th>
               <th>التاريخ</th>
             </tr>
           </thead>
-          <tbody id="casesBody"></tbody>
+          <tbody id="reportsRows"></tbody>
         </table>
       </section>
 
-      <!-- ملخص الصلاحيات والرتب المربوطة -->
-      <section id="sec-overview" class="card">
-        <h3 id="overviewTitle">حالة الصلاحيات</h3>
-        <div id="overviewBody"></div>
-        <table>
-          <thead>
-            <tr>
-              <th>Role ID</th>
-              <th>المستوى</th>
-              <th>إنذارات</th>
-            </tr>
-          </thead>
-          <tbody id="rolesSeedBody"></tbody>
-        </table>
+      <section id="sec-tx" class="card hidden">
+        <h3>طلبات TX</h3>
+        <div>
+          <label>تفاصيل طلب TX</label>
+          <textarea id="txInput" rows="3" placeholder="اكتب تفاصيل طلب TX..."></textarea>
+          <button class="btn" onclick="submitTx()">تقديم طلب TX</button>
+        </div>
+        <div id="txOwnerList" class="hidden" style="margin-top:16px;">
+          <h4>مراجعة طلبات TX</h4>
+          <table>
+            <thead>
+              <tr>
+                <th>المقدم</th>
+                <th>Discord ID</th>
+                <th>التفاصيل</th>
+                <th>الحالة</th>
+                <th>إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="txRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="sec-home" class="card">
+        <h3>حالة الحساب والصلاحيات</h3>
+        <div id="homeDetails" style="color:var(--muted);">سجّل الدخول عبر Discord للتحقق من رتبتك وصلاحياتك من الخادم.</div>
+        <div id="notifList" style="margin-top:14px;"></div>
       </section>
     </div>
   </div>
 
   <script>
-    const SEED_ROLES = [
-      { role_id: '1532855006393405592', label: 'اونر', level: 'OWNER', warnings: true },
-      { role_id: '1556264729817915422', label: 'كو اونر', level: 'CO_OWNER', warnings: true },
-      { role_id: '1532855018972250133', label: 'مسؤول الإدارة العليا', level: 'UPPER_ADMIN', warnings: false },
-      { role_id: '1532855021690159276', label: 'تيم وان', level: 'UPPER_ADMIN', warnings: false },
-      { role_id: '1532855022994591975', label: 'تيم تو', level: 'UPPER_ADMIN', warnings: false },
-      { role_id: '1532855024755937410', label: 'تيم ثري', level: 'UPPER_ADMIN', warnings: false },
-      { role_id: '1558412133602037780', label: 'إدارة عليا', level: 'UPPER_ADMIN', warnings: false },
-      { role_id: '1532855031131406556', label: 'مسؤول إدارة', level: 'MID_ADMIN', warnings: true },
-      { role_id: '1532855033446535348', label: 'نائب مسؤول إدارة', level: 'MID_ADMIN', warnings: true },
-      { role_id: '1532855036386738417', label: 'مشرف إدارة', level: 'MID_ADMIN', warnings: true },
-      { role_id: '1532855055399780393', label: 'أدمن مينجمنت', level: 'MID_ADMIN', warnings: false },
-      { role_id: '1532855056678785134', label: 'ديركتور', level: 'MID_ADMIN', warnings: false },
-      { role_id: '1532855058054516848', label: 'إكسكيوتف', level: 'MID_ADMIN', warnings: false },
-      { role_id: '1532855060210385007', label: 'كونسل', level: 'MID_ADMIN', warnings: false },
-      { role_id: '1532855061678653470', label: 'كومندر', level: 'MID_ADMIN', warnings: false },
-      { role_id: '1532855063008120998', label: 'هيد أدمن / إدارة صغرى', level: 'MID_ADMIN', warnings: false },
-      { role_id: '1532855067164545226', label: 'سوبر أدمن', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855068548927680', label: 'أدمن', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855070570578180', label: 'سبوفر', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855071937663256', label: 'أوبريتور', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855073917632592', label: 'ميدكتور', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855075511210015', label: 'ترستد / مود / تريل', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855076975018137', label: 'سبورت', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855079986663424', label: 'ستاف', level: 'LOWER_ADMIN', warnings: false },
-      { role_id: '1532855108801531996', label: 'مسؤول الرقابة', level: 'SUPERVISION', warnings: true },
-      { role_id: '1532855111204868156', label: 'نائب مسؤول الرقابة', level: 'SUPERVISION', warnings: true },
-      { role_id: '1532855154489950269', label: 'Ban Team', level: 'BAN_ONLY', warnings: false },
-      { role_id: '1532855152732540928', label: 'Ban Manager', level: 'BAN_ONLY', warnings: false },
-    ];
-
-    const RANK = {
-      OWNER: 7,
-      CO_OWNER: 6,
-      SUPERVISION: 5,
-      UPPER_ADMIN: 4,
-      MID_ADMIN: 3,
-      LOWER_ADMIN: 2,
-      BAN_ONLY: 1,
-      MEMBER: 0,
-    };
-
-    const state = {
-      loggedIn: false,
+    const appState = {
       user: null,
-      perms: { level: 'MEMBER', bansOnlyMode: false, canIssueBan: false, canViewSupervisionCases: false, canIssueWarnings: false },
-      authLogs: [],
-      lastLogin: null,
-      lastLogout: null,
-      bans: [],
-      cases: [],
-      activeSection: 'sec-overview',
+      perms: {
+        level: 'MEMBER',
+        bansOnlyMode: false,
+        canIssueBan: false,
+        canViewSupervisionCases: false,
+        canIssueWarnings: false,
+        canSubmitTx: false,
+      },
+      notifications: [],
+      currentSection: 'sec-home',
     };
 
     function toggleSidebar(open) {
@@ -304,207 +255,252 @@
       document.getElementById('overlay').classList.toggle('show', open);
     }
 
-    function showNotice(msg, isErr = false) {
-      const box = document.getElementById('noticeBox');
-      box.classList.remove('hidden');
-      box.style.borderColor = isErr ? 'var(--danger)' : 'var(--accent)';
-      box.innerHTML = `<strong style="color:${isErr ? 'var(--danger)' : 'var(--accent)'}">${isErr ? 'خطأ:' : 'تنبيه:'}</strong> ${msg}`;
+    function showMsg(text, err = false) {
+      const el = document.getElementById('msgBox');
+      el.classList.remove('hidden');
+      el.style.borderColor = err ? 'var(--danger)' : 'var(--accent)';
+      el.textContent = text;
     }
 
-    function computePerms(roleIds) {
-      let bestLevel = 'MEMBER';
-      let canIssueWarnings = false;
-      let hasBanOnly = false;
-      let hasSupervision = false;
-
-      for (const r of SEED_ROLES) {
-        if (!roleIds.includes(r.role_id)) continue;
-        if (RANK[r.level] > RANK[bestLevel]) bestLevel = r.level;
-        if (r.warnings) canIssueWarnings = true;
-        if (r.level === 'BAN_ONLY') hasBanOnly = true;
-        if (r.level === 'SUPERVISION') hasSupervision = true;
-      }
-
-      const bansOnlyMode = hasBanOnly && bestLevel === 'BAN_ONLY';
-      return {
-        level: bestLevel,
-        bansOnlyMode,
-        canIssueBan: ['OWNER', 'CO_OWNER', 'SUPERVISION', 'BAN_ONLY'].includes(bestLevel) || hasBanOnly,
-        canViewSupervisionCases: ['OWNER', 'CO_OWNER', 'SUPERVISION'].includes(bestLevel) || hasSupervision,
-        canIssueWarnings,
-      };
-    }
-
-    function handleLogin() {
-      const username = document.getElementById('inUsername').value.trim();
-      const discordId = document.getElementById('inDiscordId').value.trim();
-      const roleIds = document.getElementById('inRoleIds').value.split(',').map((s) => s.trim()).filter(Boolean);
-      if (!username || !discordId) {
-        showNotice('أدخل اسم المستخدم ومعرف Discord.', true);
-        return;
-      }
-
-      const perms = computePerms(roleIds);
-      state.loggedIn = true;
-      state.user = { username, discordId, status: 'ONLINE' };
-      state.perms = perms;
-
-      const timeStr = new Date().toLocaleString('ar-SA');
-      const entry = { username, discordId, type: 'LOGIN', status: 'ONLINE', time: timeStr };
-      state.lastLogin = entry;
-      state.authLogs.unshift(entry);
-
-      state.activeSection = perms.bansOnlyMode ? 'sec-bans' : 'sec-overview';
-      renderAll();
-      showNotice(`تم تسجيل الدخول بنجاح. المستوى المعتمد: ${perms.level}`);
-    }
-
-    function handleLogout() {
-      if (!state.loggedIn || !state.user) return;
-      const timeStr = new Date().toLocaleString('ar-SA');
-      const entry = { username: state.user.username, discordId: state.user.discordId, type: 'LOGOUT', status: 'OFFLINE', time: timeStr };
-      state.lastLogout = entry;
-      state.authLogs.unshift(entry);
-      state.user.status = 'OFFLINE';
-      state.loggedIn = false;
-      state.perms = { level: 'MEMBER', bansOnlyMode: false, canIssueBan: false, canViewSupervisionCases: false, canIssueWarnings: false };
-      state.activeSection = 'sec-overview';
-      renderAll();
-      showNotice('تم تسجيل الخروج وتحديث الحالة.');
-    }
-
-    function addBanRecord() {
-      if (!state.perms.canIssueBan) {
-        showNotice('لا تملك صلاحية إصدار الباند.', true);
-        return;
-      }
-      const memberName = document.getElementById('banMemberName').value.trim();
-      const memberId = document.getElementById('banMemberId').value.trim();
-      const evidenceUrl = document.getElementById('banEvidenceUrl').value.trim();
-      const reason = document.getElementById('banReasonInput').value.trim();
-      if (!memberName || !memberId || !evidenceUrl || !reason) {
-        showNotice('إرفاق فيديو أو دليل إلزامي مع اسم العضو ومعرف Discord والسبب مطلوب.', true);
-        return;
-      }
-      state.bans.unshift({ memberName, memberId, evidenceUrl, reason, actor: state.user?.username || 'غير معروف' });
-      renderBans();
-      showNotice('تم اعتماد الباند وحفظ الدليل.');
-    }
-
-    function addSupervisionCase() {
-      if (!state.perms.canViewSupervisionCases) {
-        showNotice('هذا القسم مخصص للرقابة والملاك فقط.', true);
-        return;
-      }
-      const type = document.getElementById('caseType').value;
-      const details = document.getElementById('caseDetails').value.trim();
-      if (!details) {
-        showNotice('أدخل تفاصيل الحالة أو المخالفة.', true);
-        return;
-      }
-      state.cases.unshift({
-        type,
-        details,
-        actor: state.user?.username || 'غير معروف',
-        discordId: state.user?.discordId || '',
-        time: new Date().toLocaleString('ar-SA'),
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
       });
-      document.getElementById('caseDetails').value = '';
-      renderCases();
-      showNotice('تم حفظ تقرير الحالة الرقابية.');
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'تعذر إتمام الطلب.');
+      return data;
+    }
+
+    async function loadMe() {
+      try {
+        const data = await api('/api/me');
+        appState.user = data.user;
+        appState.perms = data.permissions;
+        appState.notifications = data.notifications || [];
+        appState.currentSection = appState.perms.bansOnlyMode ? 'sec-bans' : 'sec-home';
+        renderHeader();
+        renderNav();
+        switchSection(appState.currentSection);
+      } catch {
+        appState.user = null;
+        renderHeader();
+        renderNav();
+        switchSection('sec-home');
+      }
+    }
+
+    async function logout() {
+      try {
+        await api('/api/auth/logout', { method: 'POST' });
+        location.reload();
+      } catch (e) {
+        showMsg(e.message, true);
+      }
+    }
+
+    async function loadOwnerLogs() {
+      const data = await api('/api/owner/auth-logs');
+      document.getElementById('lastLoginCard').textContent = data.lastLogin
+        ? `${data.lastLogin.username} (${data.lastLogin.discord_id}) — ${new Date(data.lastLogin.created_at).toLocaleString('ar-SA')}`
+        : 'لا يوجد سجل دخول.';
+      document.getElementById('lastLogoutCard').textContent = data.lastLogout
+        ? `${data.lastLogout.username} (${data.lastLogout.discord_id}) — ${new Date(data.lastLogout.created_at).toLocaleString('ar-SA')}`
+        : 'لا يوجد سجل خروج.';
+      document.getElementById('authLogsRows').innerHTML = (data.logs || [])
+        .map(
+          (r) => `<tr>
+            <td>${r.username}</td>
+            <td>${r.discord_id}</td>
+            <td>${r.event_type === 'LOGIN' ? 'تسجيل دخول' : 'تسجيل خروج'}</td>
+            <td>${r.status_after}</td>
+            <td>${new Date(r.created_at).toLocaleString('ar-SA')}</td>
+          </tr>`
+        )
+        .join('');
+    }
+
+    async function loadBans() {
+      const data = await api('/api/bans');
+      document.getElementById('bansRows').innerHTML = (data.bans || [])
+        .map(
+          (b) => `<tr>
+            <td>${b.target_username}</td>
+            <td>${b.target_discord_id}</td>
+            <td>${b.reason}</td>
+            <td><a href="${b.evidence_url}" target="_blank" style="color:var(--accent)">الدليل</a></td>
+            <td>${b.issued_by_username}</td>
+          </tr>`
+        )
+        .join('');
+    }
+
+    async function createBan() {
+      try {
+        await api('/api/bans', {
+          method: 'POST',
+          body: JSON.stringify({
+            targetUsername: document.getElementById('banUser').value.trim(),
+            targetDiscordId: document.getElementById('banDiscordId').value.trim(),
+            evidenceUrl: document.getElementById('banEvidence').value.trim(),
+            reason: document.getElementById('banReason').value.trim(),
+          }),
+        });
+        showMsg('تم اعتماد الباند وحفظ الدليل في قاعدة البيانات.');
+        await loadBans();
+      } catch (e) {
+        showMsg(e.message, true);
+      }
+    }
+
+    async function loadSupervisionReports() {
+      const data = await api('/api/supervision/reports');
+      document.getElementById('reportsRows').innerHTML = (data.reports || [])
+        .map(
+          (r) => `<tr>
+            <td>${r.report_type}</td>
+            <td>${r.details}</td>
+            <td>${r.author_username}</td>
+            <td>${r.author_discord_id}</td>
+            <td>${new Date(r.created_at).toLocaleString('ar-SA')}</td>
+          </tr>`
+        )
+        .join('');
+    }
+
+    async function createSupervisionReport() {
+      try {
+        await api('/api/supervision/reports', {
+          method: 'POST',
+          body: JSON.stringify({
+            reportType: document.getElementById('repType').value,
+            details: document.getElementById('repDetails').value.trim(),
+          }),
+        });
+        document.getElementById('repDetails').value = '';
+        showMsg('تم حفظ تقرير الحالة الرقابية.');
+        await loadSupervisionReports();
+      } catch (e) {
+        showMsg(e.message, true);
+      }
+    }
+
+    async function submitTx() {
+      try {
+        await api('/api/tx', {
+          method: 'POST',
+          body: JSON.stringify({ payload: document.getElementById('txInput').value.trim() }),
+        });
+        document.getElementById('txInput').value = '';
+        showMsg('تم إرسال طلب TX بنجاح.');
+        if (['OWNER', 'CO_OWNER'].includes(appState.perms.level)) await loadTxForOwners();
+      } catch (e) {
+        showMsg(e.message, true);
+      }
+    }
+
+    async function loadTxForOwners() {
+      const isOwner = ['OWNER', 'CO_OWNER'].includes(appState.perms.level);
+      document.getElementById('txOwnerList').classList.toggle('hidden', !isOwner);
+      if (!isOwner) return;
+      const data = await api('/api/tx');
+      document.getElementById('txRows').innerHTML = (data.requests || [])
+        .map(
+          (r) => `<tr>
+            <td>${r.requester_username}</td>
+            <td>${r.requester_discord_id}</td>
+            <td>${r.payload}</td>
+            <td>${r.status}</td>
+            <td>
+              <button class="btn" onclick="decideTx(${r.id}, 'APPROVED')">قبول</button>
+              <button class="btn btn-danger" onclick="decideTx(${r.id}, 'REJECTED')">رفض</button>
+            </td>
+          </tr>`
+        )
+        .join('');
+    }
+
+    async function decideTx(id, decision) {
+      try {
+        await api(`/api/tx/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision }) });
+        showMsg('تم تحديث حالة طلب TX.');
+        await loadTxForOwners();
+      } catch (e) {
+        showMsg(e.message, true);
+      }
+    }
+
+    function renderHeader() {
+      const loginBtn = document.getElementById('discordLoginBtn');
+      const logoutBtn = document.getElementById('logoutBtn');
+      const badge = document.getElementById('presenceBadge');
+      if (appState.user) {
+        document.getElementById('userLine').textContent = `${appState.user.username} • ${appState.user.discord_id} • ${appState.perms.level}`;
+        badge.textContent = appState.user.presence_status === 'ONLINE' ? 'نشط' : 'غير نشط';
+        badge.className = `badge ${appState.user.presence_status === 'ONLINE' ? 'badge-on' : 'badge-off'}`;
+        loginBtn.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+        document.getElementById('homeDetails').innerHTML = `
+          <p><strong>المستوى المعتمد:</strong> ${appState.perms.level}</p>
+          <p><strong>النقاط:</strong> ${appState.user.points}</p>
+        `;
+        document.getElementById('notifList').innerHTML = appState.notifications.length
+          ? '<strong>الإشعارات:</strong><ul>' + appState.notifications.map((n) => `<li>${n.message}</li>`).join('') + '</ul>'
+          : '';
+      } else {
+        document.getElementById('userLine').textContent = 'غير مسجل دخول';
+        badge.textContent = 'غير نشط';
+        badge.className = 'badge badge-off';
+        loginBtn.classList.remove('hidden');
+        logoutBtn.classList.add('hidden');
+      }
     }
 
     function renderNav() {
-      const p = state.perms;
-      const nav = [];
-      if (p.bansOnlyMode) {
-        nav.push({ id: 'sec-bans', label: 'قسم الباندات فقط' });
+      const p = appState.perms;
+      const items = [];
+      if (!appState.user) {
+        items.push({ id: 'sec-home', label: 'تسجيل الدخول' });
+      } else if (p.bansOnlyMode) {
+        items.push({ id: 'sec-bans', label: 'قسم الباندات' });
       } else {
-        nav.push({ id: 'sec-overview', label: 'نظرة عامة والصلاحيات' });
+        items.push({ id: 'sec-home', label: 'الرئيسية والإشعارات' });
         if (['OWNER', 'CO_OWNER'].includes(p.level)) {
-          nav.push({ id: 'sec-owner-logs', label: 'لوقات الدخول والخروج (الملاك)' });
+          items.push({ id: 'sec-owner-logs', label: 'سجل الدخول والخروج (الملاك)' });
         }
         if (p.canViewSupervisionCases) {
-          nav.push({ id: 'sec-supervision', label: 'تقارير وحالات الرقابة' });
+          items.push({ id: 'sec-supervision', label: 'تقارير وحالات الرقابة' });
         }
         if (p.canIssueBan) {
-          nav.push({ id: 'sec-bans', label: 'قسم الباندات' });
+          items.push({ id: 'sec-bans', label: 'قسم الباندات' });
+        }
+        if (p.canSubmitTx || ['OWNER', 'CO_OWNER'].includes(p.level)) {
+          items.push({ id: 'sec-tx', label: 'طلبات TX' });
         }
       }
-      document.getElementById('navMenu').innerHTML = nav
-        .map((n) => `<button class="nav-btn ${state.activeSection === n.id ? 'active' : ''}" onclick="switchSec('${n.id}')">${n.label}</button>`)
+      document.getElementById('navMenu').innerHTML = items
+        .map((i) => `<button class="nav-btn ${appState.currentSection === i.id ? 'active' : ''}" onclick="switchSection('${i.id}')">${i.label}</button>`)
         .join('');
     }
 
-    function switchSec(id) {
-      state.activeSection = id;
-      for (const sec of ['sec-owner-logs', 'sec-bans', 'sec-supervision', 'sec-overview']) {
-        document.getElementById(sec).classList.toggle('hidden', sec !== id);
+    async function switchSection(secId) {
+      appState.currentSection = secId;
+      for (const id of ['sec-owner-logs', 'sec-bans', 'sec-supervision', 'sec-tx', 'sec-home']) {
+        document.getElementById(id).classList.toggle('hidden', id !== secId);
       }
       renderNav();
       toggleSidebar(false);
-    }
-
-    function renderOwnerLogs() {
-      const allowed = ['OWNER', 'CO_OWNER'].includes(state.perms.level);
-      if (!allowed && state.activeSection === 'sec-owner-logs') switchSec('sec-overview');
-      document.getElementById('lastLoginView').innerHTML = state.lastLogin
-        ? `<strong>${state.lastLogin.username}</strong> (${state.lastLogin.discordId}) — ${state.lastLogin.time}`
-        : 'لا يوجد بعد.';
-      document.getElementById('lastLogoutView').innerHTML = state.lastLogout
-        ? `<strong>${state.lastLogout.username}</strong> (${state.lastLogout.discordId}) — ${state.lastLogout.time}`
-        : 'لا يوجد بعد.';
-      document.getElementById('authLogsBody').innerHTML = state.authLogs
-        .map((l) => `<tr><td>${l.username}</td><td>${l.discordId}</td><td>${l.type === 'LOGIN' ? 'دخول' : 'خروج'}</td><td>${l.status}</td><td>${l.time}</td></tr>`)
-        .join('');
-    }
-
-    function renderBans() {
-      document.getElementById('bansBody').innerHTML = state.bans
-        .map((b) => `<tr><td>${b.memberName}</td><td>${b.memberId}</td><td>${b.reason}</td><td><a href="${b.evidenceUrl}" target="_blank" style="color:var(--accent)">الدليل</a></td><td>${b.actor}</td></tr>`)
-        .join('');
-    }
-
-    function renderCases() {
-      document.getElementById('casesBody').innerHTML = state.cases
-        .map((c) => `<tr><td>${c.type}</td><td>${c.details}</td><td>${c.actor}</td><td>${c.discordId}</td><td>${c.time}</td></tr>`)
-        .join('');
-    }
-
-    function renderAll() {
-      const badge = document.getElementById('statusBadge');
-      const logoutBtn = document.getElementById('logoutBtn');
-      if (state.loggedIn && state.user) {
-        document.getElementById('headerUser').textContent = `${state.user.username} • ${state.user.discordId}`;
-        badge.textContent = state.user.status === 'ONLINE' ? 'نشط' : 'غير نشط';
-        badge.className = `badge ${state.user.status === 'ONLINE' ? 'badge-on' : 'badge-off'}`;
-        logoutBtn.classList.remove('hidden');
-      } else {
-        document.getElementById('headerUser').textContent = 'غير مسجل دخول';
-        badge.textContent = 'غير نشط';
-        badge.className = 'badge badge-off';
-        logoutBtn.classList.add('hidden');
+      try {
+        if (secId === 'sec-owner-logs') await loadOwnerLogs();
+        if (secId === 'sec-bans') await loadBans();
+        if (secId === 'sec-supervision') await loadSupervisionReports();
+        if (secId === 'sec-tx') await loadTxForOwners();
+      } catch (e) {
+        showMsg(e.message, true);
       }
-
-      document.getElementById('overviewTitle').textContent = `المستوى الحالي: ${state.perms.level}`;
-      document.getElementById('overviewBody').innerHTML = `
-        <p><strong>وضع الباندات فقط (Ban Team / Ban Manager):</strong> ${state.perms.bansOnlyMode ? 'نعم' : 'لا'}</p>
-        <p><strong>تقارير وحالات الرقابة:</strong> ${state.perms.canViewSupervisionCases ? 'مفتوحة' : 'مغلقة'}</p>
-        <p><strong>صلاحية الإنذارات:</strong> ${state.perms.canIssueWarnings ? 'مفعّلة' : 'غير مفعّلة'}</p>
-      `;
-
-      document.getElementById('rolesSeedBody').innerHTML = SEED_ROLES
-        .map((r) => `<tr><td>${r.role_id}</td><td>${r.label} (${r.level})</td><td>${r.warnings ? 'نعم' : 'لا'}</td></tr>`)
-        .join('');
-
-      renderNav();
-      renderOwnerLogs();
-      renderBans();
-      renderCases();
-      switchSec(state.activeSection);
     }
 
-    renderAll();
+    loadMe();
   </script>
 </body>
 </html>
