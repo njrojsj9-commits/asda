@@ -5,6 +5,7 @@ import path from 'path';
 import pg from 'pg';
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(path.resolve('public')));
@@ -34,6 +35,10 @@ const LEVEL_PRIORITY = {
 
 function missingEnv() {
   return REQUIRED_ENV.filter((k) => !process.env[k] || !String(process.env[k]).trim());
+}
+
+function isSecureCookie() {
+  return String(process.env.DISCORD_REDIRECT_URI || '').startsWith('https://');
 }
 
 function signValue(val) {
@@ -71,9 +76,22 @@ async function notifyDiscordId(recipientDiscordId, category, message) {
   );
 }
 
+async function awardPointsOnce({ userId, discordId, sourceKey, sourceLabel, pointsDelta, promotionNote = null }) {
+  const { rows } = await pool.query(
+    `INSERT INTO point_events (user_id, discord_id, source_key, source_label, points_delta, promotion_note)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (source_key) DO NOTHING
+     RETURNING id`,
+    [userId, discordId, sourceKey, sourceLabel, pointsDelta, promotionNote]
+  );
+  if (rows[0]) {
+    await pool.query(`UPDATE users SET points = points + $1, updated_at = NOW() WHERE id = $2`, [pointsDelta, userId]);
+  }
+}
+
 async function computePermissions(roleIds) {
   const roles = Array.isArray(roleIds) ? roleIds : [];
-  if (roles.length === 0) {
+  if (!roles.length) {
     return {
       level: 'MEMBER',
       bansOnlyMode: false,
@@ -82,6 +100,7 @@ async function computePermissions(roleIds) {
       canIssueWarnings: false,
       canCreateMemberServiceReport: false,
       canSubmitTx: false,
+      isFounder: false,
     };
   }
 
@@ -109,16 +128,18 @@ async function computePermissions(roleIds) {
     if (r.can_submit_tx) canSubmitTx = true;
   }
 
+  const isFounder = ['OWNER', 'CO_OWNER'].includes(bestLevel);
   const bansOnlyMode = hasBanOnly && bestLevel === 'BAN_ONLY';
 
   return {
     level: bestLevel,
     bansOnlyMode,
-    canIssueBan: ['OWNER', 'CO_OWNER', 'SUPERVISION', 'BAN_ONLY'].includes(bestLevel) || hasBanOnly,
-    canViewSupervisionCases: ['OWNER', 'CO_OWNER', 'SUPERVISION'].includes(bestLevel) || hasSupervision,
+    canIssueBan: isFounder || bestLevel === 'SUPERVISION' || hasBanOnly,
+    canViewSupervisionCases: isFounder || bestLevel === 'SUPERVISION' || hasSupervision,
     canIssueWarnings,
     canCreateMemberServiceReport,
     canSubmitTx,
+    isFounder,
   };
 }
 
@@ -127,7 +148,7 @@ async function requireAuth(req, res, next) {
     const sid = verifySignedValue(req.cookies?.rm_sid);
     const rolesRaw = verifySignedValue(req.cookies?.rm_roles);
     if (!sid || !rolesRaw) {
-      return res.status(401).json({ ok: false, error: 'الجلسة غير صالحة أو منتهية.' });
+      return res.status(401).json({ ok: false, error: 'الجلسة غير صالحة أو يلزم تسجيل الدخول عبر Discord.' });
     }
 
     const { rows } = await pool.query(
@@ -138,7 +159,7 @@ async function requireAuth(req, res, next) {
     );
     const s = rows[0];
     if (!s || s.revoked_at || new Date(s.expires_at) <= new Date()) {
-      return res.status(401).json({ ok: false, error: 'تم إنهاء الجلسة.' });
+      return res.status(401).json({ ok: false, error: 'انتهت الجلسة أو تم تسجيل الخروج.' });
     }
 
     const roleIds = JSON.parse(rolesRaw);
@@ -161,13 +182,19 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+// 1. تسجيل الدخول عبر Discord OAuth2
 app.get('/api/auth/discord/login', (req, res) => {
   const missing = missingEnv();
   if (missing.length) {
     return res.status(500).json({ ok: false, error: 'متغيرات البيئة ناقصة في الخادم.', missingEnv: missing });
   }
   const state = crypto.randomBytes(16).toString('hex');
-  res.cookie('rm_oauth_state', signValue(state), { httpOnly: true, sameSite: 'lax', maxAge: 10 * 60 * 1000 });
+  res.cookie('rm_oauth_state', signValue(state), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isSecureCookie(),
+    maxAge: 10 * 60 * 1000,
+  });
 
   const q = new URLSearchParams({
     client_id: process.env.DISCORD_CLIENT_ID,
@@ -179,6 +206,7 @@ app.get('/api/auth/discord/login', (req, res) => {
   res.redirect(`https://discord.com/oauth2/authorize?${q.toString()}`);
 });
 
+// 2. Callback مصادقة Discord
 app.get('/api/auth/discord/callback', async (req, res) => {
   const missing = missingEnv();
   if (missing.length) {
@@ -205,7 +233,7 @@ app.get('/api/auth/discord/callback', async (req, res) => {
       }),
     });
     if (!tokenRes.ok) {
-      return res.status(502).json({ ok: false, error: 'تعذر الحصول على رمز الوصول من Discord.', details: await tokenRes.text() });
+      return res.status(502).json({ ok: false, error: 'تعذر تبادل الرمز مع Discord.', details: await tokenRes.text() });
     }
     const tokenData = await tokenRes.json();
     const headers = { Authorization: `Bearer ${tokenData.access_token}` };
@@ -219,7 +247,7 @@ app.get('/api/auth/discord/callback', async (req, res) => {
       { headers }
     );
     if (!memberRes.ok) {
-      return res.status(403).json({ ok: false, error: 'تعذر التحقق من عضوية السيرفر وجلب الرتب.' });
+      return res.status(403).json({ ok: false, error: 'تعذر التحقق من عضويتك في سيرفر Discord المعتمد.' });
     }
     const memberData = await memberRes.json();
     const roleIds = Array.isArray(memberData.roles) ? memberData.roles : [];
@@ -249,10 +277,10 @@ app.get('/api/auth/discord/callback', async (req, res) => {
       dbUser.discord_id,
       expiresAt,
     ]);
-    await pool.query(`INSERT INTO attendance_logs (user_id, discord_id, status) VALUES ($1, $2, 'ACTIVE')`, [
-      dbUser.id,
-      dbUser.discord_id,
-    ]);
+    await pool.query(
+      `INSERT INTO attendance_logs (user_id, discord_id, username, status) VALUES ($1, $2, $3, 'ACTIVE')`,
+      [dbUser.id, dbUser.discord_id, dbUser.username]
+    );
     await pool.query(
       `INSERT INTO auth_activity_logs (user_id, discord_id, username, event_type, status_after)
        VALUES ($1, $2, $3, 'LOGIN', 'ONLINE')`,
@@ -267,18 +295,25 @@ app.get('/api/auth/discord/callback', async (req, res) => {
     });
 
     res.clearCookie('rm_oauth_state');
-    res.cookie('rm_sid', signValue(sid), { httpOnly: true, sameSite: 'lax', expires: expiresAt });
+    res.cookie('rm_sid', signValue(sid), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isSecureCookie(),
+      expires: expiresAt,
+    });
     res.cookie('rm_roles', signValue(JSON.stringify(roleIds)), {
       httpOnly: true,
       sameSite: 'lax',
+      secure: isSecureCookie(),
       expires: expiresAt,
     });
     res.redirect('/');
   } catch (err) {
-    res.status(500).json({ ok: false, error: 'تعذر إتمام مصادقة Discord.', details: err.message });
+    res.status(500).json({ ok: false, error: 'حدث خطأ أثناء الاتصال بخادم Discord.', details: err.message });
   }
 });
 
+// 3. تسجيل الخروج
 app.post('/api/auth/logout', requireAuth, async (req, res) => {
   try {
     await pool.query(`UPDATE sessions SET revoked_at = NOW() WHERE id = $1`, [req.auth.sid]);
@@ -308,16 +343,30 @@ app.post('/api/auth/logout', requireAuth, async (req, res) => {
     res.clearCookie('rm_roles');
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ ok: false, error: 'خطأ أثناء تسجيل الخروج.', details: err.message });
+    res.status(500).json({ ok: false, error: 'تعذر تسجيل الخروج.', details: err.message });
   }
 });
 
+// 4. بيانات المستخدم الحالي والإشعارات والنقاط
 app.get('/api/me', requireAuth, async (req, res) => {
-  const { rows: notifs } = await pool.query(
-    `SELECT id, category, message, is_read, created_at FROM notifications
-     WHERE recipient_discord_id = $1 ORDER BY created_at DESC LIMIT 25`,
-    [req.auth.discord_id]
-  );
+  const [notifs, pointHistory, attendance] = await Promise.all([
+    pool.query(
+      `SELECT id, category, message, is_read, created_at FROM notifications
+       WHERE recipient_discord_id = $1 ORDER BY created_at DESC LIMIT 25`,
+      [req.auth.discord_id]
+    ),
+    pool.query(
+      `SELECT source_label, points_delta, promotion_note, created_at FROM point_events
+       WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30`,
+      [req.auth.user_id]
+    ),
+    pool.query(
+      `SELECT check_in_at, check_out_at, status FROM attendance_logs
+       WHERE user_id = $1 ORDER BY check_in_at DESC LIMIT 15`,
+      [req.auth.user_id]
+    ),
+  ]);
+
   res.json({
     ok: true,
     user: {
@@ -328,13 +377,15 @@ app.get('/api/me', requireAuth, async (req, res) => {
       points: req.auth.points,
     },
     permissions: req.perms,
-    notifications: notifs,
+    notifications: notifs.rows,
+    pointHistory: pointHistory.rows,
+    attendance: attendance.rows,
   });
 });
 
-// سجل الدخول والخروج لـ Owner و Co-Owner فقط
+// 5. سجل الدخول والخروج لـ Owner و Co-Owner فقط
 app.get('/api/owner/auth-logs', requireAuth, async (req, res) => {
-  if (!['OWNER', 'CO_OWNER'].includes(req.perms.level)) {
+  if (!req.perms.isFounder) {
     await logAudit({
       actorName: req.auth.username,
       actorDiscordId: req.auth.discord_id,
@@ -346,18 +397,20 @@ app.get('/api/owner/auth-logs', requireAuth, async (req, res) => {
     return res.status(403).json({ ok: false, error: 'هذا السجل متاح لـ Owner و Co-Owner فقط.' });
   }
 
-  const lastLogin = await pool.query(
-    `SELECT username, discord_id, event_type, status_after, created_at
-     FROM auth_activity_logs WHERE event_type = 'LOGIN' ORDER BY created_at DESC LIMIT 1`
-  );
-  const lastLogout = await pool.query(
-    `SELECT username, discord_id, event_type, status_after, created_at
-     FROM auth_activity_logs WHERE event_type = 'LOGOUT' ORDER BY created_at DESC LIMIT 1`
-  );
-  const logs = await pool.query(
-    `SELECT id, username, discord_id, event_type, status_after, created_at
-     FROM auth_activity_logs ORDER BY created_at DESC LIMIT 60`
-  );
+  const [lastLogin, lastLogout, logs] = await Promise.all([
+    pool.query(
+      `SELECT username, discord_id, event_type, status_after, created_at
+       FROM auth_activity_logs WHERE event_type = 'LOGIN' ORDER BY created_at DESC LIMIT 1`
+    ),
+    pool.query(
+      `SELECT username, discord_id, event_type, status_after, created_at
+       FROM auth_activity_logs WHERE event_type = 'LOGOUT' ORDER BY created_at DESC LIMIT 1`
+    ),
+    pool.query(
+      `SELECT id, username, discord_id, event_type, status_after, created_at
+       FROM auth_activity_logs ORDER BY created_at DESC LIMIT 80`
+    ),
+  ]);
 
   res.json({
     ok: true,
@@ -367,7 +420,65 @@ app.get('/api/owner/auth-logs', requireAuth, async (req, res) => {
   });
 });
 
-// الباندات (إلزامية وجود دليل/فيديو وصلاحية الرقابة أو الباند أو الملاك)
+// 6. إدارة ربط الرتب يدوياً (للمؤسسين فقط)
+app.get('/api/owner/roles', requireAuth, async (req, res) => {
+  if (!req.perms.isFounder) return res.status(403).json({ ok: false, error: 'للمؤسسين فقط.' });
+  const { rows } = await pool.query(`SELECT * FROM role_permissions ORDER BY updated_at DESC`);
+  res.json({ ok: true, roles: rows });
+});
+
+app.post('/api/owner/roles', requireAuth, async (req, res) => {
+  if (!req.perms.isFounder) return res.status(403).json({ ok: false, error: 'للمؤسسين فقط.' });
+  const {
+    roleId,
+    roleLabel,
+    permissionLevel,
+    canIssueWarnings = false,
+    canCreateMemberServiceReport = false,
+    canSubmitTx = false,
+  } = req.body || {};
+  if (!roleId || !roleLabel || !permissionLevel) {
+    return res.status(400).json({ ok: false, error: 'أدخل Role ID واسم الرتبة ومستوى الصلاحية.' });
+  }
+
+  const { rows } = await pool.query(
+    `INSERT INTO role_permissions (
+      role_id, role_label, permission_level, can_issue_warnings,
+      can_create_member_service_report, can_submit_tx, updated_by_discord_id, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+    ON CONFLICT (role_id) DO UPDATE SET
+      role_label = EXCLUDED.role_label,
+      permission_level = EXCLUDED.permission_level,
+      can_issue_warnings = EXCLUDED.can_issue_warnings,
+      can_create_member_service_report = EXCLUDED.can_create_member_service_report,
+      can_submit_tx = EXCLUDED.can_submit_tx,
+      updated_by_discord_id = EXCLUDED.updated_by_discord_id,
+      updated_at = NOW()
+    RETURNING *`,
+    [
+      roleId,
+      roleLabel,
+      permissionLevel,
+      Boolean(canIssueWarnings),
+      Boolean(canCreateMemberServiceReport),
+      Boolean(canSubmitTx),
+      req.auth.discord_id,
+    ]
+  );
+
+  await logAudit({
+    actorName: req.auth.username,
+    actorDiscordId: req.auth.discord_id,
+    actionType: 'ROLE_PERMISSION_UPDATED',
+    targetData: { roleId, permissionLevel },
+    resultStatus: 'SUCCESS',
+    logKind: 'AUDIT',
+  });
+
+  res.json({ ok: true, role: rows[0] });
+});
+
+// 7. الباندات (إرفاق فيديو أو دليل إلزامي)
 app.get('/api/bans', requireAuth, async (req, res) => {
   if (!req.perms.canIssueBan && !req.perms.canViewSupervisionCases) {
     return res.status(403).json({ ok: false, error: 'غير مصرح لك بعرض الباندات.' });
@@ -394,6 +505,14 @@ app.post('/api/bans', requireAuth, async (req, res) => {
     [targetUsername, targetDiscordId, reason, evidenceUrl, req.auth.username, req.auth.discord_id]
   );
 
+  await awardPointsOnce({
+    userId: req.auth.user_id,
+    discordId: req.auth.discord_id,
+    sourceKey: `BAN_${rows[0].id}`,
+    sourceLabel: 'اعتماد باند موثق',
+    pointsDelta: 5,
+  });
+
   await logAudit({
     actorName: req.auth.username,
     actorDiscordId: req.auth.discord_id,
@@ -405,57 +524,63 @@ app.post('/api/bans', requireAuth, async (req, res) => {
   res.json({ ok: true, ban: rows[0] });
 });
 
-// تقارير وحالات الرقابة
-app.get('/api/supervision/reports', requireAuth, async (req, res) => {
-  if (!req.perms.canViewSupervisionCases) {
-    return res.status(403).json({ ok: false, error: 'هذا القسم مخصص للرقابة والملاك فقط.' });
+// 8. تقارير وحالات الرقابة + تقارير خدمة عضو
+app.get('/api/reports', requireAuth, async (req, res) => {
+  if (req.perms.bansOnlyMode) return res.status(403).json({ ok: false, error: 'غير مصرح.' });
+  if (req.perms.isFounder || req.perms.canViewSupervisionCases) {
+    const { rows } = await pool.query(`SELECT * FROM reports ORDER BY created_at DESC LIMIT 100`);
+    return res.json({ ok: true, reports: rows });
   }
-  const { rows } = await pool.query(`SELECT * FROM reports ORDER BY created_at DESC LIMIT 100`);
+  const { rows } = await pool.query(
+    `SELECT * FROM reports WHERE author_user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+    [req.auth.user_id]
+  );
   res.json({ ok: true, reports: rows });
 });
 
-app.post('/api/supervision/reports', requireAuth, async (req, res) => {
-  if (!req.perms.canViewSupervisionCases) {
-    return res.status(403).json({ ok: false, error: 'غير مصرح لك بإنشاء تقارير الرقابة.' });
-  }
-  const { reportType, details } = req.body || {};
+app.post('/api/reports', requireAuth, async (req, res) => {
+  const { category = 'SUPERVISION', reportType, details } = req.body || {};
   if (!reportType || !details) {
-    return res.status(400).json({ ok: false, error: 'يرجى تحديد نوع الحالة وتفاصيلها.' });
+    return res.status(400).json({ ok: false, error: 'يرجى تعبئة نوع التقرير والتفاصيل.' });
   }
+
+  if (category === 'SUPERVISION' && !req.perms.canViewSupervisionCases) {
+    return res.status(403).json({ ok: false, error: 'تقارير الرقابة متاحة للرقابة والملاك فقط.' });
+  }
+  if (category === 'MEMBER_SERVICE' && !req.perms.canCreateMemberServiceReport) {
+    return res.status(403).json({ ok: false, error: 'تقارير خدمة عضو متاحة لرتبة خدمة عضو المخولة فقط.' });
+  }
+
   const { rows } = await pool.query(
-    `INSERT INTO reports (author_user_id, author_discord_id, author_username, report_type, details)
-     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-    [req.auth.user_id, req.auth.discord_id, req.auth.username, reportType, details]
+    `INSERT INTO reports (author_user_id, author_discord_id, author_username, category, report_type, details)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [req.auth.user_id, req.auth.discord_id, req.auth.username, category, reportType, details]
   );
+
   await logAudit({
     actorName: req.auth.username,
     actorDiscordId: req.auth.discord_id,
-    actionType: 'SUPERVISION_REPORT_CREATED',
-    targetData: { reportType },
+    actionType: 'REPORT_CREATED',
+    targetData: { category, reportType },
     resultStatus: 'SUCCESS',
   });
+
   res.json({ ok: true, report: rows[0] });
 });
 
-// طلبات TX (تقديم للمستخدم المسموح له؛ مراجعة للمؤسسين فقط)
+// 9. طلبات TX
 app.post('/api/tx', requireAuth, async (req, res) => {
+  if (!req.perms.canSubmitTx && !req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'غير مصرح لك بتقديم طلب TX.' });
+  }
   const { payload } = req.body || {};
-  if (!payload) return res.status(400).json({ ok: false, error: 'يرجى كتابة تفاصيل الطلب.' });
+  if (!payload) return res.status(400).json({ ok: false, error: 'يرجى كتابة تفاصيل طلب TX.' });
 
   const { rows } = await pool.query(
     `INSERT INTO tx_requests (requester_user_id, requester_discord_id, requester_username, payload)
      VALUES ($1, $2, $3, $4) RETURNING *`,
     [req.auth.user_id, req.auth.discord_id, req.auth.username, payload]
   );
-
-  const owners = await pool.query(
-    `SELECT DISTINCT u.discord_id FROM users u
-     JOIN auth_activity_logs a ON a.user_id = u.id
-     WHERE a.discord_id IS NOT NULL LIMIT 20`
-  );
-  for (const o of owners.rows) {
-    await notifyDiscordId(o.discord_id, 'TX_REQUEST', `طلب TX جديد من ${req.auth.username} (${req.auth.discord_id})`);
-  }
 
   await logAudit({
     actorName: req.auth.username,
@@ -465,24 +590,24 @@ app.post('/api/tx', requireAuth, async (req, res) => {
     resultStatus: 'SUCCESS',
   });
 
-  res.json({ ok: true, request: { id: rows[0].id, status: rows[0].status } });
+  res.json({ ok: true, submitted: true });
 });
 
 app.get('/api/tx', requireAuth, async (req, res) => {
-  if (!['OWNER', 'CO_OWNER'].includes(req.perms.level)) {
-    return res.status(403).json({ ok: false, error: 'مراجعة قائمة طلبات TX متاحة للمؤسسين فقط.' });
+  if (!req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'قائمة طلبات TX مخفية وتُعرض للمؤسسين فقط.' });
   }
   const { rows } = await pool.query(`SELECT * FROM tx_requests ORDER BY created_at DESC LIMIT 100`);
   res.json({ ok: true, requests: rows });
 });
 
 app.post('/api/tx/:id/decision', requireAuth, async (req, res) => {
-  if (!['OWNER', 'CO_OWNER'].includes(req.perms.level)) {
-    return res.status(403).json({ ok: false, error: 'قبول أو رفض طلبات TX متاح للمؤسسين فقط.' });
+  if (!req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'قبول أو رفض الطلبات للمؤسسين فقط.' });
   }
   const { decision } = req.body || {};
   if (!['APPROVED', 'REJECTED'].includes(decision)) {
-    return res.status(400).json({ ok: false, error: 'القرار يجب أن يكون APPROVED أو REJECTED.' });
+    return res.status(400).json({ ok: false, error: 'قرار غير صالح.' });
   }
   const { rows } = await pool.query(
     `UPDATE tx_requests SET status = $1, reviewed_by_discord_id = $2, reviewed_at = NOW()
@@ -503,8 +628,89 @@ app.post('/api/tx/:id/decision', requireAuth, async (req, res) => {
     targetData: { requestId: rows[0].id },
     resultStatus: 'SUCCESS',
   });
+
   res.json({ ok: true, request: rows[0] });
 });
 
+// 10. الإنذارات (للرتب المخولة فقط)
+app.get('/api/warnings', requireAuth, async (req, res) => {
+  if (!req.perms.canIssueWarnings && !req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'غير مصرح لك بالوصول لقسم الإنذارات.' });
+  }
+  const { rows } = await pool.query(`SELECT * FROM warnings ORDER BY created_at DESC LIMIT 100`);
+  res.json({ ok: true, warnings: rows });
+});
+
+app.post('/api/warnings', requireAuth, async (req, res) => {
+  if (!req.perms.canIssueWarnings && !req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'لا تملك صلاحية إصدار الإنذارات.' });
+  }
+  const { targetDiscordId, reason } = req.body || {};
+  if (!targetDiscordId || !reason) {
+    return res.status(400).json({ ok: false, error: 'يرجى إدخال معرف العضو وسبب الإنذار.' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO warnings (target_discord_id, issued_by_discord_id, issued_by_username, reason)
+     VALUES ($1, $2, $3, $4) RETURNING *`,
+    [targetDiscordId, req.auth.discord_id, req.auth.username, reason]
+  );
+  await notifyDiscordId(targetDiscordId, 'WARNING', `صدر بحقك إنذار إداري: ${reason}`);
+  await logAudit({
+    actorName: req.auth.username,
+    actorDiscordId: req.auth.discord_id,
+    actionType: 'WARNING_ISSUED',
+    targetData: { targetDiscordId, reason },
+    resultStatus: 'SUCCESS',
+  });
+  res.json({ ok: true, warning: rows[0] });
+});
+
+// 11. المهمات (إنشاء للمؤسسين فقط، ومتابعة للمكلف)
+app.get('/api/tasks', requireAuth, async (req, res) => {
+  if (req.perms.bansOnlyMode) return res.status(403).json({ ok: false, error: 'غير مصرح.' });
+  if (req.perms.isFounder) {
+    const { rows } = await pool.query(`SELECT * FROM tasks ORDER BY created_at DESC LIMIT 100`);
+    return res.json({ ok: true, tasks: rows });
+  }
+  const { rows } = await pool.query(
+    `SELECT * FROM tasks WHERE assignee_discord_id = $1 ORDER BY created_at DESC LIMIT 50`,
+    [req.auth.discord_id]
+  );
+  res.json({ ok: true, tasks: rows });
+});
+
+app.post('/api/tasks', requireAuth, async (req, res) => {
+  if (!req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'إنشاء المهمات وتوزيعها للمؤسسين فقط.' });
+  }
+  const { title, description, assigneeDiscordId, dueAt } = req.body || {};
+  if (!title || !description || !assigneeDiscordId) {
+    return res.status(400).json({ ok: false, error: 'يرجى إدخال عنوان المهمة ووصفها ومعرف المكلف.' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO tasks (title, description, assignee_discord_id, created_by_discord_id, due_at)
+     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+    [title, description, assigneeDiscordId, req.auth.discord_id, dueAt || null]
+  );
+  await notifyDiscordId(assigneeDiscordId, 'TASK_ASSIGNED', `تم تكليفك بمهمة جديدة: ${title}`);
+  await logAudit({
+    actorName: req.auth.username,
+    actorDiscordId: req.auth.discord_id,
+    actionType: 'TASK_CREATED',
+    targetData: { taskId: rows[0].id, assigneeDiscordId },
+    resultStatus: 'SUCCESS',
+  });
+  res.json({ ok: true, task: rows[0] });
+});
+
+// 12. السجل الإداري وسجل التدقيق (للمؤسسين فقط)
+app.get('/api/owner/audit-logs', requireAuth, async (req, res) => {
+  if (!req.perms.isFounder) {
+    return res.status(403).json({ ok: false, error: 'السجل الإداري وسجل التدقيق للمؤسسين فقط.' });
+  }
+  const { rows } = await pool.query(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 150`);
+  res.json({ ok: true, logs: rows });
+});
+
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Respect Master production server running on ${PORT}`));
+app.listen(PORT, () => console.log(`Respect Master running on port ${PORT}`));
