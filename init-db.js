@@ -47,10 +47,13 @@ CREATE TABLE IF NOT EXISTS auth_activity_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_auth_logs_event ON auth_activity_logs (event_type, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS attendance_logs (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   discord_id VARCHAR(32) NOT NULL,
+  username VARCHAR(100) NOT NULL,
   check_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   check_out_at TIMESTAMPTZ,
   status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
@@ -61,6 +64,7 @@ CREATE TABLE IF NOT EXISTS reports (
   author_user_id BIGINT NOT NULL REFERENCES users(id),
   author_discord_id VARCHAR(32) NOT NULL,
   author_username VARCHAR(100) NOT NULL,
+  category VARCHAR(40) NOT NULL DEFAULT 'GENERAL',
   report_type VARCHAR(60) NOT NULL,
   details TEXT NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
@@ -95,6 +99,7 @@ CREATE TABLE IF NOT EXISTS warnings (
   id BIGSERIAL PRIMARY KEY,
   target_discord_id VARCHAR(32) NOT NULL,
   issued_by_discord_id VARCHAR(32) NOT NULL,
+  issued_by_username VARCHAR(100) NOT NULL,
   reason TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -178,7 +183,7 @@ INSERT INTO role_permissions (
   ('1532855058054516848', 'إكسكيوتف', 'MID_ADMIN', FALSE, FALSE, TRUE),
   ('1532855060210385007', 'كونسل', 'MID_ADMIN', FALSE, FALSE, TRUE),
   ('1532855061678653470', 'كومندر', 'MID_ADMIN', FALSE, FALSE, TRUE),
-  ('1532855063008120998', 'هيد أدمن / إدارة صغرى', 'MID_ADMIN', FALSE, FALSE, TRUE),
+  ('1532855063008120998', 'هيد أدمن', 'MID_ADMIN', FALSE, FALSE, TRUE),
   ('1532855067164545226', 'سوبر أدمن', 'LOWER_ADMIN', FALSE, FALSE, TRUE),
   ('1532855068548927680', 'أدمن', 'LOWER_ADMIN', FALSE, FALSE, TRUE),
   ('1532855070570578180', 'سبوفر', 'LOWER_ADMIN', FALSE, FALSE, TRUE),
@@ -206,11 +211,11 @@ async function run() {
     process.exit(1);
   }
   await pool.query(SQL);
-  console.log('تم إنشاء الجداول وتعبئة رتب Discord بنجاح.');
+  console.log('Respect Master DB initialized successfully.');
   await pool.end();
 }
 
-run().catch((e) => {
-  console.error(e);
+run().catch((err) => {
+  console.error(err);
   process.exit(1);
 });
