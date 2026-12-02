@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminLevel {
+  FOUNDER
+  HIGH
+  MID
+  LOW
+  NONE
+}
+
+enum PermissionKey {
+  OVERSIGHT
+  MEMBER_SUPPORT
+  WARNINGS
+  TX_REVIEW
+  USER_MANAGEMENT
+  ROLE_MANAGEMENT
+  TASK_MANAGEMENT
+  ANNOUNCEMENT_MANAGEMENT
+  MEETING_MANAGEMENT
+  REPORT_REVIEW
+  AUDIT_READ
+  SYSTEM_SETTINGS
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AttendanceEventType {
+  CLOCK_IN
+  CLOCK_OUT
+}
+
+enum TxRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReportStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum WarningStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum BanStatus {
+  ACTIVE
+  APPEALED
+  REVOKED
+  EXPIRED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  TX_REQUEST
+  TX_DECISION
+  REPORT_CREATED
+  TASK_ASSIGNED
+  ROLE_CHANGED
+  WARNING_ISSUED
+  ANNOUNCEMENT
+  MEETING
+  SYSTEM
+}
+
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  REPORT_CREATED
+  REPORT_UPDATED
+  TX_CREATED
+  TX_DECIDED
+  WARNING_ISSUED
+  WARNING_REVOKED
+  BAN_ISSUED
+  BAN_UPDATED
+  ROLE_CREATED
+  ROLE_UPDATED
+  ROLE_DELETED
+  TASK_CREATED
+  TASK_UPDATED
+  SETTINGS_UPDATED
+  USER_UPDATED
+  ATTENDANCE
+  ANNOUNCEMENT_CREATED
+  MEETING_CREATED
+  OTHER
+}
+
+model User {
+  id                String   @id @default(cuid())
+  discordId         String   @unique @map("discord_id")
+  username          String
+  globalName        String?  @map("global_name")
+  avatar            String?
+  isGuildMember     Boolean  @default(true) @map("is_guild_member")
+  isActive          Boolean  @default(false) @map("is_active")
+  lastLoginAt       DateTime? @map("last_login_at")
+  lastSeenAt        DateTime? @map("last_seen_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  sessions          Session[]
+  roleAssignments   UserRole[]
+  attendance        AttendanceEvent[]
+  reports           Report[] @relation("ReportAuthor")
+  reviewedReports   Report[] @relation("ReportReviewer")
+  txRequests        TxRequest[] @relation("TxRequester")
+  reviewedTx        TxRequest[] @relation("TxReviewer")
+  warningsReceived  Warning[] @relation("WarningSubject")
+  warningsIssued    Warning[] @relation("WarningIssuer")
+  bansReceived      Ban[] @relation("BanSubject")
+  bansIssued        Ban[] @relation("BanIssuer")
+  tasksAssigned     Task[] @relation("TaskAssignee")
+  tasksCreated      Task[] @relation("TaskCreator")
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  points            PointEntry[]
+  meetingAttendance MeetingAttendance[]
+
+  @@map("users")
+}
+
+model Session {
+  id          String        @id @default(cuid())
+  tokenHash   String        @unique @map("token_hash")
+  userId      String        @map("user_id")
+  status      SessionStatus @default(ACTIVE)
+  ipAddress   String?       @map("ip_address")
+  userAgent   String?       @map("user_agent")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  lastSeenAt  DateTime      @default(now()) @map("last_seen_at")
+  expiresAt   DateTime      @map("expires_at")
+  revokedAt   DateTime?     @map("revoked_at")
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model DiscordRole {
+  id          String   @id @map("discord_role_id")
+  name        String
+  adminLevel  AdminLevel @default(NONE) @map("admin_level")
+  permissions PermissionKey[] @default([])
+  isEnabled   Boolean  @default(true) @map("is_enabled")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  assignments UserRole[]
+
+  @@map("discord_roles")
+}
+
+model UserRole {
+  id        String     @id @default(cuid())
+  userId    String     @map("user_id")
+  roleId    String     @map("discord_role_id")
+  syncedAt  DateTime   @default(now()) @map("synced_at")
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      DiscordRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model AttendanceEvent {
+  id        String @id @default(cuid())
+  userId    String @map("user_id")
+  type      AttendanceEventType
+  source    String @default("MANUAL")
+  note      String?
+  occurredAt DateTime @default(now()) @map("occurred_at")
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, occurredAt])
+  @@map("attendance_events")
+}
+
+model Report {
+  id          String @id @default(cuid())
+  authorId    String @map("author_id")
+  reviewerId  String? @map("reviewer_id")
+  title       String
+  body        String @db.Text
+  status      ReportStatus @default(SUBMITTED)
+  reviewedAt  DateTime? @map("reviewed_at")
+  reviewNote  String? @db.Text @map("review_note")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  author      User @relation("ReportAuthor", fields: [authorId], references: [id])
+  reviewer    User? @relation("ReportReviewer", fields: [reviewerId], references: [id])
+
+  @@index([authorId, createdAt])
+  @@index([status, createdAt])
+  @@map("reports")
+}
+
+model TxRequest {
+  id          String @id @default(cuid())
+  requesterId String @map("requester_id")
+  reviewerId  String? @map("reviewer_id")
+  details     String @db.Text
+  status      TxRequestStatus @default(PENDING)
+  decisionNote String? @db.Text @map("decision_note")
+  decidedAt   DateTime? @map("decided_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  requester   User @relation("TxRequester", fields: [requesterId], references: [id])
+  reviewer    User? @relation("TxReviewer", fields: [reviewerId], references: [id])
+
+  @@index([requesterId, createdAt])
+  @@index([status, createdAt])
+  @@map("tx_requests")
+}
+
+model Warning {
+  id          String @id @default(cuid())
+  subjectId   String @map("subject_id")
+  issuerId    String @map("issuer_id")
+  reason      String @db.Text
+  status      WarningStatus @default(ACTIVE)
+  expiresAt   DateTime? @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  subject     User @relation("WarningSubject", fields: [subjectId], references: [id])
+  issuer      User @relation("WarningIssuer", fields: [issuerId], references: [id])
+
+  @@index([subjectId, createdAt])
+  @@map("warnings")
+}
+
+model Ban {
+  id          String @id @default(cuid())
+  subjectId   String @map("subject_id")
+  issuerId    String @map("issuer_id")
+  subjectDiscordId String @map("subject_discord_id")
+  evidenceUrl String
+  reason      String @db.Text
+  status      BanStatus @default(ACTIVE)
+  appealNote  String? @db.Text @map("appeal_note")
+  decisionNote String? @db.Text @map("decision_note")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  subject     User @relation("BanSubject", fields: [subjectId], references: [id])
+  issuer      User @relation("BanIssuer", fields: [issuerId], references: [id])
+
+  @@index([subjectDiscordId, createdAt])
+  @@map("bans")
+}
+
+model Task {
+  id          String @id @default(cuid())
+  creatorId   String @map("creator_id")
+  assigneeId  String @map("assignee_id")
+  title       String
+  description String @db.Text
+  dueAt       DateTime? @map("due_at")
+  status      TaskStatus @default(TODO)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  creator     User @relation("TaskCreator", fields: [creatorId], references: [id])
+  assignee    User @relation("TaskAssignee", fields: [assigneeId], references: [id])
+
+  @@index([assigneeId, status])
+  @@map("tasks")
+}
+
+model Announcement {
+  id        String @id @default(cuid())
+  title     String
+  body      String @db.Text
+  published Boolean @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("announcements")
+}
+
+model Meeting {
+  id          String @id @default(cuid())
+  title       String
+  description String? @db.Text
+  startsAt    DateTime @map("starts_at")
+  endsAt      DateTime? @map("ends_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  attendance  MeetingAttendance[]
+
+  @@index([startsAt])
+  @@map("meetings")
+}
+
+model MeetingAttendance {
+  id        String @id @default(cuid())
+  meetingId String @map("meeting_id")
+  userId    String @map("user_id")
+  attendedAt DateTime @default(now()) @map("attended_at")
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@map("meeting_attendance")
+}
+
+model PointEntry {
+  id          String @id @default(cuid())
+  userId      String @map("user_id")
+  points      Int
+  reason      String
+  createdAt   DateTime @default(now()) @map("created_at")
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("point_entries")
+}
+
+model Notification {
+  id        String @id @default(cuid())
+  userId    String @map("user_id")
+  type      NotificationType
+  title     String
+  body      String @db.Text
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String @id @default(cuid())
+  actorId     String? @map("actor_id")
+  actorDiscordId String? @map("actor_discord_id")
+  actorName   String? @map("actor_name")
+  action      AuditAction
+  entityType  String @map("entity_type")
+  entityId    String? @map("entity_id")
+  beforeData  Json? @map("before_data")
+  afterData   Json? @map("after_data")
+  ipAddress   String? @map("ip_address")
+  createdAt   DateTime @default(now()) @map("created_at")
+  actor       User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorDiscordId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key       String @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String? @map("updated_by")
+
+  @@map("system_settings")
+}
